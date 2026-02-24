@@ -22,8 +22,9 @@ current_dir = os.path.dirname(os.path.abspath(__file__))
 parent_dir = os.path.dirname(current_dir)
 sys.path.append(parent_dir)
 
-SPLITS_DIR = os.path.join(parent_dir, "splits")
-EMBED_DIR = os.path.join(parent_dir, "embeddings")
+# paths resolved at runtime based on --exp
+DEFAULT_SPLITS_DIR = os.path.join(parent_dir, "splits")
+DEFAULT_EMBED_DIR  = os.path.join(parent_dir, "embeddings")
 
 
 def load_csv(csv_path):
@@ -138,10 +139,20 @@ def main():
                         help="Inference device (default: cpu)")
     parser.add_argument("--force", action="store_true",
                         help="Re-extract even if cache exists")
+    parser.add_argument("--exp", type=str, default=None,
+                        help="Experiment folder name (e.g. exp_150ids)")
     args = parser.parse_args()
 
-    gallery_csv = os.path.join(SPLITS_DIR, f"vgg_{args.split}_gallery.csv")
-    probe_csv = os.path.join(SPLITS_DIR, f"vgg_{args.split}_probe.csv")
+    # resolve paths
+    if args.exp:
+        splits_dir = os.path.join(parent_dir, "splits", args.exp)
+        embed_dir  = os.path.join(parent_dir, "embeddings", args.exp)
+    else:
+        splits_dir = DEFAULT_SPLITS_DIR
+        embed_dir  = DEFAULT_EMBED_DIR
+
+    gallery_csv = os.path.join(splits_dir, f"vgg_{args.split}_gallery.csv")
+    probe_csv = os.path.join(splits_dir, f"vgg_{args.split}_probe.csv")
 
     for path in [gallery_csv, probe_csv]:
         if not os.path.exists(path):
@@ -149,8 +160,8 @@ def main():
             print("run first: python scripts/make_vggface2_subset_splits.py")
             sys.exit(1)
 
-    gallery_out = os.path.join(EMBED_DIR, f"{args.model}_{args.split}_gallery.npz")
-    probe_out = os.path.join(EMBED_DIR, f"{args.model}_{args.split}_probe.npz")
+    gallery_out = os.path.join(embed_dir, f"{args.model}_{args.split}_gallery.npz")
+    probe_out = os.path.join(embed_dir, f"{args.model}_{args.split}_probe.npz")
 
     if not args.force and os.path.exists(gallery_out) and os.path.exists(probe_out):
         print(f"embeddings already cached for {args.model}/{args.split} "

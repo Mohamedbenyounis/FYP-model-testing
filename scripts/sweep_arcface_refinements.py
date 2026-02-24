@@ -34,6 +34,15 @@ RESULTS_DIR = os.path.join(parent_dir, "results")
 FAR_TARGETS = [0.001, 0.01, 0.05]          # 0.1 %, 1 %, 5 %
 
 
+def set_exp_dirs(exp):
+    """Override module-level dirs when --exp is given."""
+    global SPLITS_DIR, EMBED_DIR, RESULTS_DIR
+    if exp:
+        SPLITS_DIR  = os.path.join(parent_dir, "splits", exp)
+        EMBED_DIR   = os.path.join(parent_dir, "embeddings", exp)
+        RESULTS_DIR = os.path.join(parent_dir, "results", exp)
+
+
 # ── I/O helpers ──────────────────────────────────────────────────────────────
 
 def load_csv(csv_path):
@@ -398,8 +407,11 @@ def main():
                     help="Also sweep CLAHE / gamma preprocessing variants")
     ap.add_argument("--force", action="store_true",
                     help="Force re-extraction of embeddings")
+    ap.add_argument("--exp", type=str, default=None,
+                    help="Experiment folder name (e.g. exp_150ids)")
     args = ap.parse_args()
 
+    set_exp_dirs(args.exp)
     split = args.split
     os.makedirs(RESULTS_DIR, exist_ok=True)
 

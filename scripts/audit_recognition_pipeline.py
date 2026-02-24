@@ -26,10 +26,28 @@ current_dir = os.path.dirname(os.path.abspath(__file__))
 parent_dir = os.path.dirname(current_dir)
 sys.path.append(parent_dir)
 
-SPLITS_DIR  = os.path.join(parent_dir, "splits")
-EMBED_DIR   = os.path.join(parent_dir, "embeddings")
-RESULTS_DIR = os.path.join(parent_dir, "results")
-DATA_DIR    = os.path.join(parent_dir, "data")
+import argparse
+
+DEFAULT_SPLITS_DIR  = os.path.join(parent_dir, "splits")
+DEFAULT_EMBED_DIR   = os.path.join(parent_dir, "embeddings")
+DEFAULT_RESULTS_DIR = os.path.join(parent_dir, "results")
+DEFAULT_DATA_DIR    = os.path.join(parent_dir, "data")
+
+# Module-level dirs — overridden by set_exp_dirs()
+SPLITS_DIR  = DEFAULT_SPLITS_DIR
+EMBED_DIR   = DEFAULT_EMBED_DIR
+RESULTS_DIR = DEFAULT_RESULTS_DIR
+DATA_DIR    = DEFAULT_DATA_DIR
+
+
+def set_exp_dirs(exp):
+    """Override module-level dirs when --exp is given."""
+    global SPLITS_DIR, EMBED_DIR, RESULTS_DIR, DATA_DIR
+    if exp:
+        SPLITS_DIR  = os.path.join(parent_dir, "splits", exp)
+        EMBED_DIR   = os.path.join(parent_dir, "embeddings", exp)
+        RESULTS_DIR = os.path.join(parent_dir, "results", exp)
+        DATA_DIR    = os.path.join(parent_dir, "data", exp)
 
 # ── helpers ──────────────────────────────────────────────────────────────────
 
@@ -472,6 +490,14 @@ def generate_plots(g_embs, g_ids, p_embs, p_ids, genuine_sims, impostor_sims,
 # =====================================================================
 
 def main():
+    ap = argparse.ArgumentParser(
+        description="Recognition pipeline methodological audit.")
+    ap.add_argument("--exp", type=str, default=None,
+                    help="Experiment folder name (e.g. exp_150ids)")
+    args = ap.parse_args()
+
+    set_exp_dirs(args.exp)
+
     print("=" * 65)
     print("  RECOGNITION PIPELINE AUDIT")
     print("=" * 65)

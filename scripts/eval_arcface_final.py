@@ -2,9 +2,9 @@
 """
 Stage 2 — Final ArcFace evaluation on TEST using frozen best variant.
 
-Loads:   results/arcface_best_variant.json   (selected on VAL)
-Outputs: results/arcface_final_test.json
-         results/arcface_final_test.csv      (single-row for reporting)
+Loads:   results[/<exp>]/arcface_best_variant.json   (selected on VAL)
+Outputs: results[/<exp>]/arcface_final_test.json
+         results[/<exp>]/arcface_final_test.csv      (single-row for reporting)
 """
 
 import os
@@ -19,6 +19,7 @@ parent_dir = os.path.dirname(current_dir)
 sys.path.insert(0, current_dir)
 sys.path.insert(0, parent_dir)
 
+import sweep_arcface_refinements                # noqa: E402
 from sweep_arcface_refinements import (         # noqa: E402
     VariantArcFaceExtractor,
     get_or_extract_embeddings,
@@ -27,10 +28,8 @@ from sweep_arcface_refinements import (         # noqa: E402
     build_pairs,
     eval_verification_at_threshold,
     embedding_tag,
+    set_exp_dirs,
     FAR_TARGETS,
-    EMBED_DIR,
-    SPLITS_DIR,
-    RESULTS_DIR,
 )
 
 
@@ -42,7 +41,13 @@ def main():
     ap.add_argument("--device", default="cpu", choices=["cpu", "cuda"])
     ap.add_argument("--force", action="store_true",
                     help="Force re-extraction of embeddings")
+    ap.add_argument("--exp", type=str, default=None,
+                    help="Experiment folder name (e.g. exp_150ids)")
     args = ap.parse_args()
+
+    set_exp_dirs(args.exp)
+    EMBED_DIR   = sweep_arcface_refinements.EMBED_DIR
+    RESULTS_DIR = sweep_arcface_refinements.RESULTS_DIR
 
     os.makedirs(RESULTS_DIR, exist_ok=True)
 

@@ -21,15 +21,16 @@ current_dir = os.path.dirname(os.path.abspath(__file__))
 parent_dir = os.path.dirname(current_dir)
 sys.path.append(parent_dir)
 
-EMBED_DIR = os.path.join(parent_dir, "embeddings")
-RESULTS_DIR = os.path.join(parent_dir, "results")
+# paths resolved at runtime based on --exp
+DEFAULT_EMBED_DIR   = os.path.join(parent_dir, "embeddings")
+DEFAULT_RESULTS_DIR = os.path.join(parent_dir, "results")
 MODELS = ["arcface", "facenet"]
 
 
 # ── helpers ──────────────────────────────────────────────────────────────────
 
-def load_npz(model, split, role):
-    path = os.path.join(EMBED_DIR, f"{model}_{split}_{role}.npz")
+def load_npz(model, split, role, embed_dir):
+    path = os.path.join(embed_dir, f"{model}_{split}_{role}.npz")
     if not os.path.exists(path):
         print(f"error: not found: {path}")
         print(f"run: python scripts/extract_embeddings_recog.py --model {model} --split {split}")
@@ -131,10 +132,11 @@ def eval_verification_at_threshold(genuine, impostor, threshold):
 
 # ── main ─────────────────────────────────────────────────────────────────────
 
-def benchmark_model(model, split, threshold_override=None, far_target=0.01):
+def benchmark_model(model, split, threshold_override=None, far_target=0.01,
+                    embed_dir=None, splits_dir=None):
     """Run full benchmark for one model on one split. Returns result dict."""
-    g_embs, g_ids, _ = load_npz(model, split, "gallery")
-    p_embs, p_ids, p_paths = load_npz(model, split, "probe")
+    g_embs, g_ids, _ = load_npz(model, split, "gallery", embed_dir)
+    p_embs, p_ids, p_paths = load_npz(model, split, "probe", embed_dir)
 
     gallery_id_list, centroids = build_centroids(g_embs, g_ids)
 
@@ -157,9 +159,9 @@ def benchmark_model(model, split, threshold_override=None, far_target=0.01):
 
     # count detection failures from embeddings vs split CSV
     gallery_csv_count = len(load_csv_count(
-        os.path.join(parent_dir, "splits", f"vgg_{split}_gallery.csv")))
+        os.path.join(splits_dir, f"vgg_{split}_gallery.csv")))
     probe_csv_count = len(load_csv_count(
-        os.path.join(parent_dir, "splits", f"vgg_{split}_probe.csv")))
+        os.path.join(splits_dir, f"vgg_{split}_probe.csv")))
     gallery_fails = gallery_csv_count - len(g_embs)
     probe_fails = probe_csv_count - len(p_embs)
 
@@ -194,9 +196,21 @@ def main():
     )
     parser.add_argument("--far_target", type=float, default=0.01,
                         help="Target FAR for verification threshold (default: 0.01)")
+    parser.add_argument("--exp", type=str, default=None,
+                        help="Experiment folder name (e.g. exp_150ids)")
     args = parser.parse_args()
 
-    os.makedirs(RESULTS_DIR, exist_ok=True)
+    # resolve paths
+    if args.exp:
+        embed_dir   = os.path.join(parent_dir, "embeddings", args.exp)
+        results_dir = os.path.join(parent_dir, "results", args.exp)
+        splits_dir  = os.path.join(parent_dir, "splits", args.exp)
+    else:
+        embed_dir   = DEFAULT_EMBED_DIR
+        results_dir = DEFAULT_RESULTS_DIR
+        splits_dir  = os.path.join(parent_dir, "splits")
+
+    os.makedirs(results_dir, exist_ok=True)
 
     # ── VAL: find thresholds ──
     print("=" * 60)
@@ -207,12 +221,13 @@ def main():
 
     for model in MODELS:
         print(f"\n--- {model} (val) ---")
-        res = benchmark_model(model, "val", far_target=args.far_target)
+        res = benchmark_model(model, "val", far_target=args.far_target,
+                              embed_dir=embed_dir, splits_dir=splits_dir)
         val_results[model] = res
         val_thresholds[model] = res["verification_threshold"]
         print_result(res)
 
-    val_path = os.path.join(RESULTS_DIR, "recog_benchmark_val.json")
+    val_path = os.path.join(results_dir, "recog_benchmark_val.json")
     with open(val_path, "w") as f:
         json.dump(val_results, f, indent=4)
     print(f"\nsaved: {val_path}")
@@ -227,11 +242,12 @@ def main():
         print(f"\n--- {model} (test) ---")
         frozen_t = val_thresholds[model]
         res = benchmark_model(model, "test", threshold_override=frozen_t,
-                              far_target=args.far_target)
+                              far_target=args.far_target,
+                              embed_dir=embed_dir, splits_dir=splits_dir)
         test_results[model] = res
         print_result(res)
 
-    test_path = os.path.join(RESULTS_DIR, "recog_benchmark_test.json")
+    test_path = os.path.join(results_dir, "recog_benchmark_test.json")
     with open(test_path, "w") as f:
         json.dump(test_results, f, indent=4)
     print(f"\nsaved: {test_path}")

@@ -19,7 +19,6 @@ sys.path.append(parent_dir)
 DEFAULT_MAX_IDS = 50
 DEFAULT_MAX_IMGS = 15
 DEFAULT_SEED = 42
-OUTPUT_CSV = os.path.join(parent_dir, "data", "vggface2_subset_index.csv")
 
 
 def discover_identities(dataset_root):
@@ -55,7 +54,18 @@ def main():
                         help="Min images an identity must have to be eligible (default: 4)")
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED,
                         help=f"Random seed (default: {DEFAULT_SEED})")
+    parser.add_argument("--exp", type=str, default=None,
+                        help="Experiment folder name (e.g. exp_150ids). "
+                             "Outputs go to data/<exp>/")
     args = parser.parse_args()
+
+    # resolve output path
+    if args.exp:
+        output_csv = os.path.join(parent_dir, "data", args.exp,
+                                  "vggface2_subset_index.csv")
+    else:
+        output_csv = os.path.join(parent_dir, "data",
+                                  "vggface2_subset_index.csv")
 
     print(f"scanning dataset root: {args.dataset_root}")
     identities = discover_identities(args.dataset_root)
@@ -82,8 +92,8 @@ def main():
         for img_path in chosen:
             rows.append((ident, img_path))
 
-    os.makedirs(os.path.dirname(OUTPUT_CSV), exist_ok=True)
-    with open(OUTPUT_CSV, "w", newline="") as f:
+    os.makedirs(os.path.dirname(output_csv), exist_ok=True)
+    with open(output_csv, "w", newline="") as f:
         writer = csv.writer(f)
         writer.writerow(["identity", "image_path"])
         writer.writerows(rows)
@@ -96,7 +106,7 @@ def main():
     print(f"\nnum_identities_selected : {num_ids}")
     print(f"total_images_selected   : {total_imgs}")
     print(f"avg_images_per_identity : {avg_imgs:.1f}")
-    print(f"saved to: {OUTPUT_CSV}")
+    print(f"saved to: {output_csv}")
 
 
 if __name__ == "__main__":
