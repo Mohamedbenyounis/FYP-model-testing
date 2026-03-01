@@ -1,0 +1,15 @@
+{
+    "benchmark": "calfw",
+    "model": "arcface",
+    "num_pairs": 6000,
+    "num_genuine": 3000,
+    "num_impostor": 3000,
+    "TAR@FAR=0.1%": 0.855333,
+    "actual_FAR_at_0.1%": 0.001,
+    "TAR@FAR=1.0%": 0.91,
+    "actual_FAR_at_1.0%": 0.01,
+    "TAR@FAR=5.0%": 0.934333,
+    "actual_FAR_at_5.0%": 0.05,
+    "AUC": 0.976971,
+    "EER": 0.063
+}
