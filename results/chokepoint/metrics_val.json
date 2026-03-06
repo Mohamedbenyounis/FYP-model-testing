@@ -1,0 +1,17 @@
+{
+  "mode": "val",
+  "threshold": 0.25,
+  "total_frames": 1985,
+  "watchlist_frames": 285,
+  "unknown_frames": 1700,
+  "detection_recall_watchlist": 1.0,
+  "watchlist_recall_e2e": 1.0,
+  "alert_recall": 1.0,
+  "miss_rate": 0.0,
+  "false_alert_rate_system": 0.0047,
+  "alert_precision": 0.9727,
+  "total_alerts": 293,
+  "correct_alerts": 285,
+  "false_alerts_on_unknown": 8,
+  "avg_latency_ms": 199.1
+}

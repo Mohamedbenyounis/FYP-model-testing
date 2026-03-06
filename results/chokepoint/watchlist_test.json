@@ -1,0 +1,37 @@
+{
+  "mode": "test",
+  "seed": 42,
+  "watchlist_ids": [
+    "0001",
+    "0005",
+    "0010"
+  ],
+  "unknown_ids": [
+    "0011",
+    "0023"
+  ],
+  "gallery_frames_per_id": 5,
+  "gallery": {
+    "0001": [
+      "C:\\Users\\Mohamed\\Documents\\FYP_code\\FYP-model-testing\\data/chokepoint/raw\\P1E_S1_C1\\00002441.jpg",
+      "C:\\Users\\Mohamed\\Documents\\FYP_code\\FYP-model-testing\\data/chokepoint/raw\\P1E_S1_C1\\00002442.jpg",
+      "C:\\Users\\Mohamed\\Documents\\FYP_code\\FYP-model-testing\\data/chokepoint/raw\\P1E_S1_C1\\00002443.jpg",
+      "C:\\Users\\Mohamed\\Documents\\FYP_code\\FYP-model-testing\\data/chokepoint/raw\\P1E_S1_C1\\00002447.jpg",
+      "C:\\Users\\Mohamed\\Documents\\FYP_code\\FYP-model-testing\\data/chokepoint/raw\\P1E_S1_C1\\00002448.jpg"
+    ],
+    "0005": [
+      "C:\\Users\\Mohamed\\Documents\\FYP_code\\FYP-model-testing\\data/chokepoint/raw\\P1E_S1_C1\\00000473.jpg",
+      "C:\\Users\\Mohamed\\Documents\\FYP_code\\FYP-model-testing\\data/chokepoint/raw\\P1E_S1_C1\\00000474.jpg",
+      "C:\\Users\\Mohamed\\Documents\\FYP_code\\FYP-model-testing\\data/chokepoint/raw\\P1E_S1_C1\\00000478.jpg",
+      "C:\\Users\\Mohamed\\Documents\\FYP_code\\FYP-model-testing\\data/chokepoint/raw\\P1E_S1_C1\\00000479.jpg",
+      "C:\\Users\\Mohamed\\Documents\\FYP_code\\FYP-model-testing\\data/chokepoint/raw\\P1E_S1_C1\\00000480.jpg"
+    ],
+    "0010": [
+      "C:\\Users\\Mohamed\\Documents\\FYP_code\\FYP-model-testing\\data/chokepoint/raw\\P1E_S1_C1\\00002817.jpg",
+      "C:\\Users\\Mohamed\\Documents\\FYP_code\\FYP-model-testing\\data/chokepoint/raw\\P1E_S1_C1\\00002818.jpg",
+      "C:\\Users\\Mohamed\\Documents\\FYP_code\\FYP-model-testing\\data/chokepoint/raw\\P1E_S1_C1\\00002819.jpg",
+      "C:\\Users\\Mohamed\\Documents\\FYP_code\\FYP-model-testing\\data/chokepoint/raw\\P1E_S1_C1\\00002823.jpg",
+      "C:\\Users\\Mohamed\\Documents\\FYP_code\\FYP-model-testing\\data/chokepoint/raw\\P1E_S1_C1\\00002824.jpg"
+    ]
+  }
+}
