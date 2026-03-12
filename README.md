@@ -1,5 +1,104 @@
 # FYP-model-testing
-here i will be comparing the deteaction and recognition models mentioned in my report and here I will be testing them on a fixed test on fixed hardware to Evaluate which base model is best for the Smart CCTV system - there will still be more testing later in order to find the best refined 
+
+This repository compares face detection and face recognition pipelines for a Smart CCTV scenario on fixed hardware.
+
+## Reproducibility (Run Everything From Zero)
+
+Use this exact order to reproduce the full experiment set.
+
+### 0) Environment setup
+
+```bash
+python -m venv venv
+# Windows PowerShell
+venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install numpy opencv-python insightface onnxruntime mtcnn keras-facenet matplotlib scikit-image kagglehub scipy pandas
+```
+
+### 1) Detection experiments (WIDER FACE subset)
+
+```bash
+python scripts/make_splits.py
+python main.py --detector scrfd --sweep-thresholds
+python scripts/sweep_scrfd_preprocessing.py --split val
+python scripts/sweep_scrfd_nms.py --split val
+python scripts/sweep_scrfd_multiscale.py --split val
+python scripts/sweep_scrfd_sizeaware_filters.py --split val
+python scripts/eval_final_config.py --split test
+python scripts/error_analysis_scrfd.py
+```
+
+### 2) Recognition benchmark (VGGFace2 subset)
+
+```bash
+python scripts/index_vggface2_subset.py --dataset_root <PATH_TO_VGGFACE2> --max_ids 50 --max_imgs_per_id 15 --seed 42
+python scripts/make_vggface2_subset_splits.py --seed 42 --val_ratio 0.8 --gallery_per_id 3
+
+python scripts/extract_embeddings_recog.py --model arcface --split val --device cpu
+python scripts/extract_embeddings_recog.py --model arcface --split test --device cpu
+python scripts/extract_embeddings_recog.py --model facenet --split val --device cpu
+python scripts/extract_embeddings_recog.py --model facenet --split test --device cpu
+
+python scripts/benchmark_recognition_models.py
+python scripts/sweep_arcface_refinements.py --split val
+python scripts/eval_arcface_final.py --split test
+python scripts/audit_recognition_pipeline.py
+```
+
+### 3) External verification benchmarks
+
+```bash
+python scripts/download_benchmark_pack.py
+
+python scripts/extract_pair_embeddings.py --model arcface --benchmark cplfw
+python scripts/extract_pair_embeddings.py --model arcface --benchmark calfw
+python scripts/extract_pair_embeddings.py --model arcface --benchmark agedb30
+python scripts/extract_pair_embeddings.py --model arcface --benchmark lfw
+python scripts/extract_pair_embeddings.py --model facenet --benchmark cplfw
+python scripts/extract_pair_embeddings.py --model facenet --benchmark calfw
+python scripts/extract_pair_embeddings.py --model facenet --benchmark agedb30
+python scripts/extract_pair_embeddings.py --model facenet --benchmark lfw
+
+python scripts/eval_benchmark_verification.py --model arcface --benchmark cplfw
+python scripts/eval_benchmark_verification.py --model arcface --benchmark calfw
+python scripts/eval_benchmark_verification.py --model arcface --benchmark agedb30
+python scripts/eval_benchmark_verification.py --model arcface --benchmark lfw
+python scripts/eval_benchmark_verification.py --model facenet --benchmark cplfw
+python scripts/eval_benchmark_verification.py --model facenet --benchmark calfw
+python scripts/eval_benchmark_verification.py --model facenet --benchmark agedb30
+python scripts/eval_benchmark_verification.py --model facenet --benchmark lfw
+
+python scripts/summarize_benchmarks.py
+```
+
+### 4) ChokePoint end-to-end CCTV pipeline
+
+```bash
+python scripts/chokepoint_prepare.py --data_root "<PATH_TO_ZENODO_ARCHIVES>" --out_root data/chokepoint --extract
+python scripts/chokepoint_index.py --data_root data/chokepoint/raw --out data/chokepoint/index.csv
+python scripts/chokepoint_split.py --index data/chokepoint/index.csv --seed 42 --val_ratio 0.8 --max_ids 30 --max_frames_per_id 100
+python scripts/chokepoint_watchlist.py --split_dir data/chokepoint/splits --seed 42 --watchlist_ids 10 --gallery_frames_per_id 5
+
+# Detector pipeline
+python scripts/eval_chokepoint_pipeline.py --mode val --input_mode detector --selection_mode largest
+python scripts/chokepoint_tune_threshold.py --val_decisions results/chokepoint/detector_val_decisions.csv --far_target 0.01
+python scripts/eval_chokepoint_pipeline.py --mode test --input_mode detector --selection_mode largest --thresholds results/chokepoint/thresholds.json
+
+# GT-aligned pipeline (comparison)
+python scripts/eval_chokepoint_pipeline.py --mode val --input_mode gt
+python scripts/eval_chokepoint_pipeline.py --mode test --input_mode gt --thresholds results/chokepoint/thresholds.json
+
+# Metrics + comparison
+python scripts/chokepoint_metrics.py --detector_val results/chokepoint/detector_val_decisions.csv --detector_test results/chokepoint/detector_test_decisions.csv --gt_val results/chokepoint/gt_val_decisions.csv --gt_test results/chokepoint/gt_test_decisions.csv --thresholds results/chokepoint/thresholds.json
+python scripts/compare_experiments.py
+```
+
+### Important note (clean reproducibility commits)
+
+To keep commits reproducible and lightweight, commit code and docs only.
+Do not commit generated outputs under `results/`, cached arrays under `embeddings/`, or `__pycache__/` folders.
+
 ## SCRFD Threshold Sweep
 To optimize the SCRFD confidence threshold for high precision, run the sweep script:
 
@@ -282,25 +381,25 @@ python scripts/chokepoint_watchlist.py --split_dir data/chokepoint/splits --seed
 ### Step 4: Run Pipeline on VAL (Raw Scores)
 
 ```bash
-python scripts/eval_chokepoint_pipeline.py --mode val
+python scripts/eval_chokepoint_pipeline.py --mode val --input_mode detector --selection_mode largest
 ```
 
 ### Step 5: Tune Threshold on VAL
 
 ```bash
-python scripts/chokepoint_tune_threshold.py --val_decisions results/chokepoint/val_decisions.csv --far_target 0.01
+python scripts/chokepoint_tune_threshold.py --val_decisions results/chokepoint/detector_val_decisions.csv --far_target 0.01
 ```
 
 ### Step 6: Run Pipeline on TEST (Frozen Threshold)
 
 ```bash
-python scripts/eval_chokepoint_pipeline.py --mode test --thresholds results/chokepoint/thresholds.json
+python scripts/eval_chokepoint_pipeline.py --mode test --input_mode detector --selection_mode largest --thresholds results/chokepoint/thresholds.json
 ```
 
 ### Step 7: Compute Metrics & Plot
 
 ```bash
-python scripts/chokepoint_metrics.py --val_decisions results/chokepoint/val_decisions.csv --test_decisions results/chokepoint/test_decisions.csv --thresholds results/chokepoint/thresholds.json
+python scripts/chokepoint_metrics.py --detector_val results/chokepoint/detector_val_decisions.csv --detector_test results/chokepoint/detector_test_decisions.csv --gt_val results/chokepoint/gt_val_decisions.csv --gt_test results/chokepoint/gt_test_decisions.csv --thresholds results/chokepoint/thresholds.json
 ```
 
-Produces `results/chokepoint/metrics_val.json`, `metrics_test.json`, and `threshold_curve.png`.
+Produces `results/chokepoint/metrics_detector_val.json`, `metrics_detector_test.json`, `metrics_gt_val.json`, `metrics_gt_test.json`, and `threshold_curve.png`.

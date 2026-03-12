@@ -41,7 +41,9 @@ def compute_metrics(rows, threshold, mode_label):
     wl_rows = [r for r in rows if r["is_watchlist"] == 1]
     unk_rows = [r for r in rows if r["is_watchlist"] == 0]
 
-    # Detection recall on watchlist frames
+    is_gt_mode = mode_label.startswith("gt")
+
+    # Detection / crop validity on watchlist frames
     wl_detected = sum(1 for r in wl_rows if r["detected"] == 1)
     det_recall_wl = wl_detected / max(len(wl_rows), 1)
 
@@ -78,7 +80,6 @@ def compute_metrics(rows, threshold, mode_label):
     alert_precision = n_correct_alerts / max(n_alerts, 1)
 
     # Alert recall: of all watchlist frames, fraction that produce correct alert
-    # (same as wl_recall but named explicitly)
     alert_recall = wl_recall
 
     # Average latency
@@ -91,7 +92,17 @@ def compute_metrics(rows, threshold, mode_label):
         "total_frames": total,
         "watchlist_frames": len(wl_rows),
         "unknown_frames": len(unk_rows),
-        "detection_recall_watchlist": round(det_recall_wl, 4),
+    }
+
+    if is_gt_mode:
+        # GT mode: report crop validity rate instead of detection recall
+        all_detected = sum(1 for r in rows if r["detected"] == 1)
+        metrics["gt_crop_valid_rate"] = round(all_detected / max(total, 1), 4)
+        metrics["gt_crop_valid_watchlist"] = round(det_recall_wl, 4)
+    else:
+        metrics["detection_recall_watchlist"] = round(det_recall_wl, 4)
+
+    metrics.update({
         "watchlist_recall_e2e": round(wl_recall, 4),
         "alert_recall": round(alert_recall, 4),
         "miss_rate": round(miss_rate, 4),
@@ -101,7 +112,7 @@ def compute_metrics(rows, threshold, mode_label):
         "correct_alerts": n_correct_alerts,
         "false_alerts_on_unknown": unk_alerts,
         "avg_latency_ms": round(avg_latency, 1),
-    }
+    })
 
     return metrics
 
@@ -166,9 +177,15 @@ def plot_threshold_curve(thresholds_json, out_path):
 
 def main():
     ap = argparse.ArgumentParser(description="Compute ChokePoint metrics.")
-    ap.add_argument("--val_decisions", default="results/chokepoint/val_decisions.csv")
-    ap.add_argument("--test_decisions", default=None,
-                    help="results/chokepoint/test_decisions.csv (optional)")
+    # Legacy single-mode args
+    ap.add_argument("--val_decisions", default=None)
+    ap.add_argument("--test_decisions", default=None)
+    # Comparison mode args (detector vs GT)
+    ap.add_argument("--detector_val", default=None)
+    ap.add_argument("--detector_test", default=None)
+    ap.add_argument("--gt_val", default=None)
+    ap.add_argument("--gt_test", default=None)
+    # Common
     ap.add_argument("--thresholds", default="results/chokepoint/thresholds.json")
     ap.add_argument("--out_dir", default="results/chokepoint")
     args = ap.parse_args()
@@ -184,32 +201,88 @@ def main():
     threshold = th_json["threshold"]
     print(f"Threshold: {threshold:.4f}")
 
-    # VAL metrics
-    val_path = resolve(args.val_decisions)
-    if os.path.exists(val_path):
-        val_rows = load_decisions(val_path)
-        val_metrics = compute_metrics(val_rows, threshold, "val")
-        out_val = os.path.join(out_dir, "metrics_val.json")
-        with open(out_val, "w") as f:
-            json.dump(val_metrics, f, indent=2)
-        print(f"\n=== VAL Metrics ===")
-        for k, v in val_metrics.items():
-            print(f"  {k}: {v}")
-        print(f"  Saved: {out_val}")
+    comparison_mode = (args.detector_val is not None
+                       and args.gt_val is not None)
 
-    # TEST metrics
-    if args.test_decisions:
-        test_path = resolve(args.test_decisions)
-        if os.path.exists(test_path):
-            test_rows = load_decisions(test_path)
-            test_metrics = compute_metrics(test_rows, threshold, "test")
-            out_test = os.path.join(out_dir, "metrics_test.json")
-            with open(out_test, "w") as f:
-                json.dump(test_metrics, f, indent=2)
-            print(f"\n=== TEST Metrics ===")
-            for k, v in test_metrics.items():
+    if comparison_mode:
+        # ── Comparison: detector vs GT ──
+        all_metrics = {}
+        for label, val_arg, test_arg in [
+            ("detector", args.detector_val, args.detector_test),
+            ("gt", args.gt_val, args.gt_test),
+        ]:
+            for split, path_arg in [("val", val_arg), ("test", test_arg)]:
+                if path_arg is None:
+                    continue
+                path = resolve(path_arg)
+                if not os.path.exists(path):
+                    print(f"  SKIP {label}_{split}: {path} not found")
+                    continue
+                rows = load_decisions(path)
+                m = compute_metrics(rows, threshold, f"{label}_{split}")
+                key = f"{label}_{split}"
+                all_metrics[key] = m
+                out_json = os.path.join(out_dir, f"metrics_{key}.json")
+                with open(out_json, "w") as f:
+                    json.dump(m, f, indent=2)
+                print(f"\n=== {label.upper()} {split.upper()} ===")
+                for k, v in m.items():
+                    print(f"  {k}: {v}")
+                print(f"  Saved: {out_json}")
+
+        # Print comparison table
+        print("\n" + "=" * 72)
+        print("  DETECTOR vs GT CROP COMPARISON")
+        print("=" * 72)
+        header = (f"  {'Mode':<25} {'WL Recall':>12} "
+                  f"{'FAR_sys':>10} {'Precision':>12}")
+        print(header)
+        print("-" * 72)
+        for label in ["detector", "gt"]:
+            for split in ["val", "test"]:
+                key = f"{label}_{split}"
+                if key in all_metrics:
+                    m = all_metrics[key]
+                    name = f"{label.capitalize()} {split.upper()}"
+                    print(f"  {name:<25} "
+                          f"{m['watchlist_recall_e2e']*100:>10.2f}% "
+                          f"{m['false_alert_rate_system']*100:>8.2f}% "
+                          f"{m['alert_precision']*100:>10.2f}%")
+        print("=" * 72)
+
+        # Save comparison JSON
+        comp_path = os.path.join(out_dir, "pipeline_vs_gt_comparison.json")
+        with open(comp_path, "w") as f:
+            json.dump(all_metrics, f, indent=2)
+        print(f"\nSaved comparison: {comp_path}")
+
+    else:
+        # ── Legacy single-mode ──
+        val_path = resolve(args.val_decisions
+                           or "results/chokepoint/val_decisions.csv")
+        if os.path.exists(val_path):
+            val_rows = load_decisions(val_path)
+            val_metrics = compute_metrics(val_rows, threshold, "val")
+            out_val = os.path.join(out_dir, "metrics_val.json")
+            with open(out_val, "w") as f:
+                json.dump(val_metrics, f, indent=2)
+            print(f"\n=== VAL Metrics ===")
+            for k, v in val_metrics.items():
                 print(f"  {k}: {v}")
-            print(f"  Saved: {out_test}")
+            print(f"  Saved: {out_val}")
+
+        if args.test_decisions:
+            test_path = resolve(args.test_decisions)
+            if os.path.exists(test_path):
+                test_rows = load_decisions(test_path)
+                test_metrics = compute_metrics(test_rows, threshold, "test")
+                out_test = os.path.join(out_dir, "metrics_test.json")
+                with open(out_test, "w") as f:
+                    json.dump(test_metrics, f, indent=2)
+                print(f"\n=== TEST Metrics ===")
+                for k, v in test_metrics.items():
+                    print(f"  {k}: {v}")
+                print(f"  Saved: {out_test}")
 
     # Plot threshold curve
     plot_path = os.path.join(out_dir, "threshold_curve.png")

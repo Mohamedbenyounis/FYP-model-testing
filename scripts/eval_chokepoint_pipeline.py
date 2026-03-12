@@ -72,6 +72,54 @@ def detect_and_embed(frame_bgr):
     return results
 
 
+def gt_align_and_embed(frame_bgr, left_eye, right_eye):
+    """
+    GT mode: align face using ground-truth eye landmarks via similarity
+    transform to ArcFace template, then embed directly with the recognition
+    model.  Completely bypasses SCRFD detection.
+
+    Args:
+        frame_bgr: full frame (BGR)
+        left_eye: (x, y) of left eye
+        right_eye: (x, y) of right eye
+
+    Returns:
+        (embedding, aligned_crop) or (None, None)
+    """
+    from skimage import transform as trans
+
+    _, rec_model = get_app()
+
+    # ArcFace 112x112 template eye positions
+    dst_eyes = np.array([
+        [38.2946, 51.6963],   # left eye
+        [73.5318, 51.5014],   # right eye
+    ], dtype=np.float32)
+
+    src_eyes = np.array([
+        [left_eye[0], left_eye[1]],
+        [right_eye[0], right_eye[1]],
+    ], dtype=np.float32)
+
+    # Fit similarity transform (rotation + scale + translation)
+    tform = trans.SimilarityTransform()
+    tform.estimate(src_eyes, dst_eyes)
+    M = tform.params[0:2, :]
+
+    # Warp full frame to 112x112 aligned crop
+    aligned = cv2.warpAffine(frame_bgr, M, (112, 112), borderValue=0.0)
+
+    if aligned is None or aligned.size == 0:
+        return None, None
+
+    # Embed directly with recognition model (no detection needed)
+    emb = rec_model.get_feat(aligned)
+    emb = emb.flatten()
+    emb = emb / (np.linalg.norm(emb) + 1e-10)
+
+    return emb.astype(np.float32), aligned
+
+
 def compute_iou(box_a, box_b):
     """IoU between two [x1,y1,x2,y2] boxes."""
     xa = max(box_a[0], box_b[0])
@@ -150,7 +198,8 @@ def match_to_watchlist(embedding, templates):
 
 
 def run_pipeline(mode, threshold, split_dir, out_dir, watchlist_path,
-                 selection_mode="largest"):
+                 selection_mode="largest", input_mode="detector",
+                 debug_gt=False):
     """Run the full pipeline on val or test frames."""
 
     # Load watchlist
@@ -163,7 +212,7 @@ def run_pipeline(mode, threshold, split_dir, out_dir, watchlist_path,
     print(f"\n=== Building gallery templates ({mode}) ===")
     templates = build_gallery_templates(wl_json)
     print(f"Gallery: {len(templates)} identities with templates")
-    print(f"Detection selection mode: {selection_mode}\n")
+    print(f"Input mode: {input_mode}, Selection mode: {selection_mode}\n")
 
     if not templates:
         print("ERROR: No gallery templates built. Aborting.")
@@ -194,7 +243,7 @@ def run_pipeline(mode, threshold, split_dir, out_dir, watchlist_path,
 
     # Process each frame
     os.makedirs(out_dir, exist_ok=True)
-    decisions_path = os.path.join(out_dir, f"{mode}_decisions.csv")
+    decisions_path = os.path.join(out_dir, f"{input_mode}_{mode}_decisions.csv")
 
     decision_fields = [
         "frame_path", "subject_id", "is_watchlist", "detected",
@@ -245,9 +294,6 @@ def run_pipeline(mode, threshold, split_dir, out_dir, watchlist_path,
                 writer.writerow(decision)
                 continue
 
-            # Detect + embed
-            dets = detect_and_embed(img)
-
             detected = 0
             det_iou = 0.0
             top1_id = ""
@@ -255,43 +301,94 @@ def run_pipeline(mode, threshold, split_dir, out_dir, watchlist_path,
             alert = 0
             correct_alert = 0
 
-            if dets:
-                # Compute IoU of each detection to GT (if available)
-                oracle_det = None
-                oracle_iou = -1.0
-                if gt_bbox is not None:
-                    for d in dets:
-                        iou = compute_iou(gt_bbox, d["bbox"])
-                        if iou > oracle_iou:
-                            oracle_iou = iou
-                            oracle_det = d
+            if input_mode == "gt":
+                # ── GT mode: align directly from eye landmarks ──
+                try:
+                    lx = int(row["left_eye_x"])
+                    ly = int(row["left_eye_y"])
+                    rx = int(row["right_eye_x"])
+                    ry = int(row["right_eye_y"])
+                    embedding, aligned_crop = gt_align_and_embed(
+                        img, (lx, ly), (rx, ry))
+                    if embedding is not None:
+                        detected = 1
+                        det_iou = 1.0  # using ground truth
+                        top1_id, top1_score = match_to_watchlist(
+                            embedding, templates)
+                        if threshold is not None and top1_score >= threshold:
+                            alert = 1
+                            if is_watchlist and top1_id == subject_id:
+                                correct_alert = 1
 
-                # Largest-bbox detection (realistic CCTV mode)
-                largest_det = max(dets, key=lambda d:
-                                  (d["bbox"][2] - d["bbox"][0]) *
-                                  (d["bbox"][3] - d["bbox"][1]))
+                        # Debug: save first N crops
+                        if debug_gt and n_processed < 20:
+                            dbg_dir = os.path.join(out_dir, "debug_gt_crops")
+                            os.makedirs(dbg_dir, exist_ok=True)
+                            fname = os.path.basename(frame_path)
+                            # Save aligned crop
+                            cv2.imwrite(
+                                os.path.join(dbg_dir, f"{n_processed:04d}_aligned_{fname}"),
+                                aligned_crop)
+                            # Save frame with eye landmarks drawn
+                            vis = img.copy()
+                            cv2.circle(vis, (lx, ly), 3, (0, 255, 0), -1)
+                            cv2.circle(vis, (rx, ry), 3, (0, 0, 255), -1)
+                            # Draw approximate bbox from eyes
+                            if gt_bbox is not None:
+                                cv2.rectangle(vis,
+                                              (gt_bbox[0], gt_bbox[1]),
+                                              (gt_bbox[2], gt_bbox[3]),
+                                              (255, 0, 0), 2)
+                            h_vis, w_vis = vis.shape[:2]
+                            scale = 640 / max(h_vis, w_vis)
+                            vis_small = cv2.resize(
+                                vis, (int(w_vis * scale), int(h_vis * scale)))
+                            cv2.imwrite(
+                                os.path.join(dbg_dir, f"{n_processed:04d}_frame_{fname}"),
+                                vis_small)
+                except (ValueError, KeyError):
+                    pass  # no valid eye coords → detected stays 0
+            else:
+                # ── Detector mode: existing SCRFD pipeline ──
+                dets = detect_and_embed(img)
 
-                # Select detection based on mode
-                if selection_mode == "oracle" and gt_bbox is not None:
-                    best_det = oracle_det
-                    det_iou = oracle_iou
-                else:
-                    best_det = largest_det
-                    # Compute IoU of the largest det vs GT
+                if dets:
+                    # Compute IoU of each detection to GT (if available)
+                    oracle_det = None
+                    oracle_iou = -1.0
                     if gt_bbox is not None:
-                        det_iou = compute_iou(gt_bbox, largest_det["bbox"])
+                        for d in dets:
+                            iou = compute_iou(gt_bbox, d["bbox"])
+                            if iou > oracle_iou:
+                                oracle_iou = iou
+                                oracle_det = d
+
+                    # Largest-bbox detection (realistic CCTV mode)
+                    largest_det = max(dets, key=lambda d:
+                                      (d["bbox"][2] - d["bbox"][0]) *
+                                      (d["bbox"][3] - d["bbox"][1]))
+
+                    # Select detection based on mode
+                    if selection_mode == "oracle" and gt_bbox is not None:
+                        best_det = oracle_det
+                        det_iou = oracle_iou
                     else:
-                        det_iou = -1.0
+                        best_det = largest_det
+                        # Compute IoU of the largest det vs GT
+                        if gt_bbox is not None:
+                            det_iou = compute_iou(gt_bbox, largest_det["bbox"])
+                        else:
+                            det_iou = -1.0
 
-                if best_det is not None:
-                    detected = 1
-                    top1_id, top1_score = match_to_watchlist(
-                        best_det["embedding"], templates)
+                    if best_det is not None:
+                        detected = 1
+                        top1_id, top1_score = match_to_watchlist(
+                            best_det["embedding"], templates)
 
-                    if threshold is not None and top1_score >= threshold:
-                        alert = 1
-                        if is_watchlist and top1_id == subject_id:
-                            correct_alert = 1
+                        if threshold is not None and top1_score >= threshold:
+                            alert = 1
+                            if is_watchlist and top1_id == subject_id:
+                                correct_alert = 1
 
             latency = (time.time() - t_start) * 1000
             total_time += latency
@@ -331,6 +428,12 @@ def main():
                     default="largest",
                     help="Detection selection: oracle (IoU to GT) or "
                          "largest (largest bbox area, default)")
+    ap.add_argument("--input_mode", choices=["detector", "gt"],
+                    default="detector",
+                    help="Input mode: detector (SCRFD, default) or "
+                         "gt (ground-truth crop, skip detection)")
+    ap.add_argument("--debug_gt", type=int, default=0,
+                    help="Save debug GT crop visualisations (first 20 frames)")
     ap.add_argument("--split_dir", default="data/chokepoint/splits")
     ap.add_argument("--out_dir", default="results/chokepoint")
     args = ap.parse_args()
@@ -363,7 +466,9 @@ def main():
         sys.exit(1)
 
     run_pipeline(args.mode, threshold, split_dir, out_dir, watchlist_path,
-                 selection_mode=args.selection_mode)
+                 selection_mode=args.selection_mode,
+                 input_mode=args.input_mode,
+                 debug_gt=bool(args.debug_gt))
 
 
 if __name__ == "__main__":
